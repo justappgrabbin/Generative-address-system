@@ -1,3 +1,4 @@
+import { ResponsePressure } from './response-pressure.mjs';
 import { createSwarmMorphingRuntime } from './swarm-morph-runtime.mjs';
 import { TOOL_REGISTRY } from '../authorities/execution-spine/src/pure-synthia/automata/registry.js';
 import { SOURCE_TOOL_CLASSES } from './klein-source-tools.mjs';
@@ -49,9 +50,11 @@ function mergeMeshState(existing, morphologyOutput) {
  * paths as every other invoked organ.
  */
 export class SynthiaGenerativeAssembly extends UnifiedSynthiaAssembly {
+  #responsePressure = null;
   constructor(options = {}) {
     super(options);
     this.activeMorphologyAddresses = clone(options.morphologyAddresses ?? []);
+    if (options.voiceGenerate != null) this.#responsePressure = new ResponsePressure({ ...options.responsePressure, assembly: this, generate: options.voiceGenerate });
     this.morphologyAutomaton = new GenerativeMorphologyAutomaton(options.morphology ?? {});
     for (const Tool of SOURCE_TOOL_CLASSES) {
       const tool = new Tool();
@@ -169,7 +172,11 @@ export class SynthiaGenerativeAssembly extends UnifiedSynthiaAssembly {
    * Klein contact loop, provenance, training journal and conversation surface.
    */
   async chatKlein(message, context = {}) {
-    return super.chat(message, { ...context, processingMode: 'klein' });
+    const runNative = async express => {
+      const base = await super.chat(message, { ...context, processingMode: 'klein' });
+      return express ? express(base) : base;
+    };
+    return this.#responsePressure ? this.#responsePressure.run({ message, context, runNative }) : runNative();
   }
 
   /**
@@ -179,6 +186,11 @@ export class SynthiaGenerativeAssembly extends UnifiedSynthiaAssembly {
    * state rather than replacing conversation.
    */
   async chat(message, context = {}) {
+    const runNative = express => this.#chatMorph(message, context, express);
+    return this.#responsePressure ? this.#responsePressure.run({ message, context, runNative }) : runNative();
+  }
+
+  async #chatMorph(message, context, express) {
     const addresses = pickAddresses(context, null, this.activeMorphologyAddresses);
     if (addresses.length) this.activeMorphologyAddresses = clone(addresses);
 
@@ -193,11 +205,13 @@ export class SynthiaGenerativeAssembly extends UnifiedSynthiaAssembly {
       ...context,
       meshState: mergeMeshState(context.meshState, inwardOutput),
     });
+    const released = express ? await express(base) : base;
+    if (released.ok === false && released.responsePressure?.status === 'blocked') return released;
     const outward = this.morphology('chat-write', {
       addresses: inwardOutput?.snapshot?.addresses ?? addresses,
       subject: {
         kind: 'language-output',
-        text: base.utterance,
+        text: released.utterance,
         systemRecordId: base.recordId ?? null,
       },
       context: { ...context, meshState: mergeMeshState(context.meshState, inwardOutput) },
@@ -205,12 +219,12 @@ export class SynthiaGenerativeAssembly extends UnifiedSynthiaAssembly {
     });
 
     return {
-      ...base,
-      utterance: base.utterance,
+      ...released,
+      utterance: released.utterance,
       morphology: {
         inward: clone(inwardOutput),
         outward: clone(outward.derivation.output),
-        policy: 'morphology-is-live-in-chat; base wording is preserved until exact addressed language transformation rules are source-supported',
+        policy: express ? 'local-voice-witnessed-by-Klein-pressure; outward morphology records released wording' : 'morphology-is-live-in-chat; base wording is preserved until exact addressed language transformation rules are source-supported',
       },
     };
   }
@@ -297,4 +311,5 @@ export class SynthiaGenerativeAssembly extends UnifiedSynthiaAssembly {
 }
 
 export default SynthiaGenerativeAssembly;
+
 
