@@ -3,11 +3,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SynthiaGenerativeAssembly } from './synthia-generative-assembly.mjs';
+import { localPressureVoice } from './response-pressure.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(here, '..');
 const publicDir = path.join(rootDir, 'public-generative');
-const synthia = new SynthiaGenerativeAssembly();
+// Host-only opt-in. Both chat modes pass through the same pressure gate when enabled.
+const voicePort = process.env.SYNTHIA_LOCAL_LLAMA_PORT;
+const synthia = new SynthiaGenerativeAssembly(voicePort
+  ? { voiceGenerate: localPressureVoice({port:Number(voicePort)}) }
+  : {});
 
 const json = (res, status, value) => {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*' });
@@ -107,4 +112,5 @@ const server = http.createServer(async (req, res) => {
 
 const port = Number(process.env.PORT ?? 8787);
 server.listen(port, '127.0.0.1', () => console.log(`Synthia Generative Assembly: http://127.0.0.1:${port}`));
+
 
